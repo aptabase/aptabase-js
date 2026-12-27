@@ -59,6 +59,8 @@ export type AptabaseOptions = {
   host?: string;
   // Custom path for API endpoint. Useful when using reverse proxy.
   apiUrl?: string;
+  // Custom path for the error reporting endpoint. Only needed when `apiUrl` doesn't end with `/event`.
+  errorApiUrl?: string;
   // Defines the app version.
   appVersion?: string;
   // Defines whether the app is running on debug mode.
@@ -91,3 +93,43 @@ export class AppComponent {
    - Because of this, it's generally recommended to at least track an event at startup
 3. You do not need to subscribe to `trackEvent` function, it'll run in the background.
 4. Only strings and numeric values are allowed on custom properties.
+
+## Error Reporting
+
+> Error reporting is in beta. Reports appear on the `Errors` page of your Aptabase dashboard.
+
+Use `trackError` to report errors you've caught and handled:
+
+```ts
+try {
+  await this.save();
+} catch (error) {
+  this._analyticsService.trackError(error); // severity: error
+}
+```
+
+For errors your app can't recover from, mark the report as fatal with `trackError(error, { fatal: true })`.
+
+To also report uncaught errors, call it from a custom [ErrorHandler](https://angular.dev/api/core/ErrorHandler):
+
+```ts
+@Injectable()
+export class AptabaseErrorHandler extends ErrorHandler {
+  private _analyticsService = inject(AptabaseAnalyticsService);
+
+  override handleError(error: unknown) {
+    this._analyticsService.trackError(error);
+    super.handleError(error);
+  }
+}
+
+// in your providers
+{ provide: ErrorHandler, useClass: AptabaseErrorHandler }
+```
+
+A few important notes about error reporting:
+
+1. Each report includes the error type, message, stack trace, severity (`error` or `fatal`), OS and app version. It is sent right away and is not retried if the request fails.
+2. Errors are only reported when you call `trackError`; uncaught errors are not captured automatically.
+3. Errors count against a separate monthly error quota. When the quota is exhausted, the server rejects new reports until it resets.
+4. If you set a custom `apiUrl` that ends with `/event`, reports are sent to the same URL ending with `/error`. For any other `apiUrl`, set `errorApiUrl` too.

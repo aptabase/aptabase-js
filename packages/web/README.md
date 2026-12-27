@@ -50,3 +50,39 @@ A few important notes:
    - Because of this, it's generally recommended to at least track an event at startup
 3. You do not need to await the `trackEvent` function, it'll run in the background.
 4. Only strings and numeric values are allowed on custom properties
+
+## Error Reporting
+
+> Error reporting is in beta. Reports appear on the `Errors` page of your Aptabase dashboard.
+
+Use `trackError` to report errors you've caught and handled:
+
+```js
+import { trackError } from '@aptabase/web';
+
+try {
+  await doSomething();
+} catch (error) {
+  trackError(error); // severity: error
+}
+```
+
+For errors your app can't recover from, mark the report as fatal:
+
+```js
+trackError(error, { fatal: true }); // severity: fatal
+```
+
+To also report uncaught errors, call it from your own listeners:
+
+```js
+window.addEventListener('error', (event) => trackError(event.error ?? event.message));
+window.addEventListener('unhandledrejection', (event) => trackError(event.reason));
+```
+
+A few important notes about error reporting:
+
+1. Each report includes the error type, message, stack trace, severity (`error` or `fatal`), OS and app version. It is sent right away and is not retried if the request fails.
+2. Errors are only reported when you call `trackError`; uncaught errors are not captured automatically.
+3. Errors count against a separate monthly error quota. When the quota is exhausted, the server rejects new reports until it resets.
+4. If you set a custom `apiUrl` that ends with `/event`, reports are sent to the same URL ending with `/error`. For any other `apiUrl`, set `errorApiUrl` too.

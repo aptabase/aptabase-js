@@ -1,4 +1,14 @@
-import { AptabaseOptions, getApiUrl, inMemorySessionId, sendEvent, validateAppKey } from '../shared';
+import {
+  AptabaseOptions,
+  TrackErrorOptions,
+  captureError,
+  getApiUrl,
+  getErrorApiUrl,
+  inMemorySessionId,
+  sendError,
+  sendEvent,
+  validateAppKey,
+} from '../shared';
 
 // Session expires after 1 hour of inactivity
 // TODO move this to shared?
@@ -32,6 +42,24 @@ export class AptabaseAnalyticsService {
       sdkVersion,
       eventName,
       props,
+    });
+  }
+
+  async trackError(error: unknown, options?: TrackErrorOptions): Promise<void> {
+    if (!this._apiUrl) return;
+
+    const apiUrl = getErrorApiUrl(this._appKey, this._options);
+    if (!apiUrl) return;
+
+    await sendError({
+      apiUrl,
+      sessionId: inMemorySessionId(SESSION_TIMEOUT),
+      appKey: this._appKey,
+      isDebug: this._options?.isDebug,
+      appVersion: this._options?.appVersion,
+      sdkVersion,
+      platform: 'Angular',
+      error: captureError(error, options),
     });
   }
 }

@@ -216,3 +216,44 @@ A few important notes:
 2. You're in control of what gets sent to Aptabase. This SDK does not automatically track any events, you need to call `trackEvent` manually.
 3. You do not need to await the `trackEvent` function, it'll run in the background.
 4. Only strings, numbers and booleans are allowed on custom properties.
+
+## Error Reporting
+
+> Error reporting is in beta. Reports appear on the `Errors` page of your Aptabase dashboard.
+
+Use `trackError` from the `useAptabase` hook to report errors you've caught and handled:
+
+```tsx
+const { trackError } = useAptabase();
+
+async function handleSave() {
+  try {
+    await save();
+  } catch (error) {
+    trackError(error); // severity: error
+  }
+}
+```
+
+For errors your app can't recover from, mark the report as fatal with `trackError(error, { fatal: true })`.
+
+Errors thrown while rendering are caught by [Error Boundaries](https://react.dev/reference/react/Component#catching-rendering-errors-with-an-error-boundary). Pass `trackError` to yours to report them, for example with [react-error-boundary](https://github.com/bvaughn/react-error-boundary):
+
+```tsx
+function App() {
+  const { trackError } = useAptabase();
+
+  return (
+    <ErrorBoundary fallback={<p>Something went wrong</p>} onError={(error) => trackError(error, { fatal: true })}>
+      <Routes />
+    </ErrorBoundary>
+  );
+}
+```
+
+A few important notes about error reporting:
+
+1. Each report includes the error type, message, stack trace, severity (`error` or `fatal`), OS and app version. It is sent right away and is not retried if the request fails.
+2. Errors are only reported when you call `trackError`; uncaught errors are not captured automatically.
+3. Errors count against a separate monthly error quota. When the quota is exhausted, the server rejects new reports until it resets.
+4. If you set a custom `apiUrl` that ends with `/event`, reports are sent to the same URL ending with `/error`. For any other `apiUrl`, set `errorApiUrl` too.

@@ -144,7 +144,7 @@ To confirm it works: run the app locally, click the button, then open the app in
 
 Notes:
 - Uses React Context — wrap your app root with `AptabaseProvider`.
-- `useAptabase()` returns `{ trackEvent }`.
+- `useAptabase()` returns `{ trackEvent, trackError }`.
 - Do NOT call `trackEvent` directly in the component body or inside `useEffect`. React re-renders (and Strict Mode double-invokes renders/effects in development), so render-time tracking counts re-renders as user activity. Track user actions from event handlers.
 - Events fired before initialization completes are queued and sent automatically.
 - The `'use client'` directive is required for components using `useAptabase` in Next.js App Router.
@@ -252,6 +252,24 @@ Notes:
 - Debug mode is auto-detected: `development` installType → debug, store install → production.
 - App version is auto-read from `chrome.runtime.getManifest().version`.
 - Session ID is persisted in `chrome.storage.local` to survive service worker restarts.
+
+## Error Reporting (beta) — all packages
+
+Report caught errors to the `Errors` page of the dashboard with `trackError(error, { fatal })`:
+
+```js
+try {
+  await doSomething();
+} catch (error) {
+  trackError(error); // severity "error", kind "handled"
+  // trackError(error, { fatal: true }) → severity "fatal", kind "crash"
+}
+```
+
+- `@aptabase/web` and `@aptabase/browser`: `import { trackError }`. `@aptabase/react`: from `useAptabase()`. `@aptabase/angular`: `AptabaseAnalyticsService.trackError`.
+- Accepts any thrown value, never throws and doesn't need to be awaited.
+- Uncaught errors are not captured automatically; call `trackError` from your own `error`/`unhandledrejection` listeners, Error Boundary or Angular `ErrorHandler`.
+- With a custom `apiUrl` ending with `/event`, reports go to the same URL ending with `/error`. For any other `apiUrl`, set the `errorApiUrl` option.
 
 ## Cross-Discovery
 
