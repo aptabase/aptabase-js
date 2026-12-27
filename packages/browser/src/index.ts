@@ -1,4 +1,15 @@
-import { getApiUrl, newSessionId, sendEvent, validateAppKey, type AptabaseOptions } from '../../shared';
+import {
+  captureError,
+  getApiUrl,
+  getErrorApiUrl,
+  newSessionId,
+  sendError,
+  sendEvent,
+  validateAppKey,
+  type AptabaseOptions,
+  type CapturedError,
+  type TrackErrorOptions,
+} from '../../shared';
 
 // Session expires after 1 hour of inactivity
 const SESSION_TIMEOUT = 1 * 60 * 60;
@@ -12,7 +23,10 @@ let _options: AptabaseOptions | undefined;
 globalThis.aptabase = {
   init,
   trackEvent,
+  trackError,
 };
+
+export { type AptabaseOptions, type TrackErrorOptions };
 
 export async function init(appKey: string, options?: AptabaseOptions): Promise<void> {
   if (isWebContext) {
@@ -35,6 +49,10 @@ export async function init(appKey: string, options?: AptabaseOptions): Promise<v
     if (message && message.type === '__aptabase__trackEvent') {
       trackEvent(message.eventName, message.props);
     }
+
+    if (message && message.type === '__aptabase__trackError') {
+      sendCapturedError(message.error);
+    }
   });
 }
 
@@ -55,6 +73,38 @@ export async function trackEvent(eventName: string, props?: Record<string, strin
     sdkVersion,
     eventName,
     props,
+  });
+}
+
+export async function trackError(error: unknown, options?: TrackErrorOptions): Promise<void> {
+  // Error objects lose their content when sent as a message, so it's read before
+  const captured = captureError(error, options);
+
+  if (!isWebContext) return sendCapturedError(captured);
+
+  try {
+    await chrome.runtime.sendMessage({ type: '__aptabase__trackError', error: captured });
+  } catch (e) {
+    console.warn('Aptabase: Failed to send error report to the background script');
+    console.warn(e);
+  }
+}
+
+async function sendCapturedError(error: CapturedError): Promise<void> {
+  if (!_appKey) return;
+
+  const apiUrl = getErrorApiUrl(_appKey, _options);
+  if (!apiUrl) return;
+
+  await sendError({
+    apiUrl,
+    sessionId: await getSessionId(),
+    appKey: _appKey,
+    isDebug: _options?.isDebug,
+    appVersion: _options?.appVersion,
+    sdkVersion,
+    platform: 'Browser Extension',
+    error,
   });
 }
 

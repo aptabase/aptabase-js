@@ -1,7 +1,19 @@
 'use client';
 
 import { createContext, useContext, useEffect, useState } from 'react';
-import { getApiUrl, inMemorySessionId, sendEvent, validateAppKey, type AptabaseOptions } from '../../shared';
+import {
+  MAX_QUEUED_ERRORS,
+  captureError,
+  getApiUrl,
+  getErrorApiUrl,
+  inMemorySessionId,
+  sendError,
+  sendEvent,
+  validateAppKey,
+  type AptabaseOptions,
+  type CapturedError,
+  type TrackErrorOptions,
+} from '../../shared';
 
 // Session expires after 1 hour of inactivity
 const SESSION_TIMEOUT = 1 * 60 * 60;
@@ -11,6 +23,7 @@ let _appKey = '';
 let _apiUrl: string | undefined;
 let _options: AptabaseOptions | undefined;
 let _eventsBeforeInit: { [key: string]: Record<string, string | number | boolean> | undefined } = {};
+let _errorsBeforeInit: CapturedError[] = [];
 
 type ContextProps = {
   appKey?: string;
@@ -29,6 +42,9 @@ function init(appKey: string, options?: AptabaseOptions) {
     trackEvent(eventName, _eventsBeforeInit[eventName]);
   });
   _eventsBeforeInit = {};
+
+  _errorsBeforeInit.forEach(sendCapturedError);
+  _errorsBeforeInit = [];
 }
 
 async function trackEvent(eventName: string, props?: Record<string, string | number | boolean>): Promise<void> {
@@ -53,6 +69,34 @@ function trackEventBeforeInit(eventName: string, props?: Record<string, string |
   return Promise.resolve();
 }
 
+async function trackError(error: unknown, options?: TrackErrorOptions): Promise<void> {
+  const captured = captureError(error, options);
+
+  // Errors thrown while the app is loading can be tracked before the provider's effect runs
+  if (!_appKey) {
+    if (_errorsBeforeInit.length < MAX_QUEUED_ERRORS) _errorsBeforeInit.push(captured);
+    return;
+  }
+
+  await sendCapturedError(captured);
+}
+
+async function sendCapturedError(error: CapturedError): Promise<void> {
+  const apiUrl = getErrorApiUrl(_appKey, _options);
+  if (!apiUrl) return;
+
+  await sendError({
+    apiUrl,
+    sessionId: inMemorySessionId(SESSION_TIMEOUT),
+    appKey: _appKey,
+    isDebug: _options?.isDebug,
+    appVersion: _options?.appVersion,
+    sdkVersion,
+    platform: 'React',
+    error,
+  });
+}
+
 const AptabaseContext = createContext<ContextProps>({ isInitialized: false });
 
 type Props = {
@@ -61,10 +105,11 @@ type Props = {
   children: React.ReactNode;
 };
 
-export { type AptabaseOptions };
+export { type AptabaseOptions, type TrackErrorOptions };
 
 export type AptabaseClient = {
   trackEvent: typeof trackEvent;
+  trackError: typeof trackError;
 };
 
 export function AptabaseProvider({ appKey, options, children }: Props) {
@@ -78,27 +123,32 @@ export function AptabaseProvider({ appKey, options, children }: Props) {
   return <AptabaseContext.Provider value={{ appKey, options, isInitialized }}>{children}</AptabaseContext.Provider>;
 }
 
+function warnMissingProvider(): Promise<void> {
+  console.warn(
+    `Aptabase: useAptabase must be used within AptabaseProvider. Did you forget to wrap your app in <AptabaseProvider>?`,
+  );
+  return Promise.resolve();
+}
+
 export function useAptabase(): AptabaseClient {
   const ctx = useContext(AptabaseContext);
 
   if (!ctx.appKey) {
     return {
-      trackEvent: () => {
-        console.warn(
-          `Aptabase: useAptabase must be used within AptabaseProvider. Did you forget to wrap your app in <AptabaseProvider>?`,
-        );
-        return Promise.resolve();
-      },
+      trackEvent: warnMissingProvider,
+      trackError: warnMissingProvider,
     };
   }
 
   if (!ctx.isInitialized) {
     return {
       trackEvent: trackEventBeforeInit,
+      trackError,
     };
   }
 
   return {
     trackEvent,
+    trackError,
   };
 }
